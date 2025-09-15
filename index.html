@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shooting Star - Final</title>
+  <style>
+    html, body { margin:0; padding:0; overflow:hidden; background:black; height:100%; width:100%; }
+    canvas { display:block; width:100%; height:100%; background:radial-gradient(circle at center, #000010, #000000 90%); }
+
+    /* HUD */
+    #scoreBoard, #levelBoard, #livesBoard {
+      position:absolute; top:10px; font-size:20px; font-family:Arial,sans-serif; color:white;
+      text-shadow:0 0 8px yellow; padding:4px 10px;
+    }
+    #scoreBoard { left:10px; }
+    #levelBoard { left:50%; transform:translateX(-50%); }
+    #livesBoard { right:10px; }
+
+    #highScoreBoard {
+      position:absolute; bottom:10px; left:50%; transform:translateX(-50%);
+      font-size:18px; font-family:Arial, sans-serif; color:lightgray; text-shadow:0 0 6px purple;
+    }
+
+    #pauseButton, #muteButton {
+      position:absolute; top:50px; font-size:20px; font-family:Arial, sans-serif;
+      color:white; background:rgba(0,0,0,0.5);
+      border:2px solid white; padding:5px 10px; border-radius:6px;
+    }
+    #pauseButton { right:10px; }
+    #muteButton { right:70px; }
+
+    /* Menus */
+    .menu {
+      display:none; position:absolute; top:0; left:0; width:100%; height:100%;
+      background:rgba(0,0,0,0.8); color:white; font-family:Arial,sans-serif; text-align:center;
+    }
+    .menu h1 { margin-top:80px; font-size:36px; text-shadow:0 0 10px cyan; }
+    .menu p { font-size:20px; margin:10px; }
+    .menu button {
+      display:block; margin:20px auto; padding:12px 25px; font-size:20px;
+      border:none; border-radius:6px; background:cyan; color:black; font-weight:bold;
+    }
+  </style>
+</head>
+<body>
+<div id="scoreBoard">Score: 0</div>
+<div id="levelBoard">Level: 1</div>
+<div id="livesBoard">Lives: 3</div>
+<div id="highScoreBoard">High Score: 0</div>
+<button id="muteButton">🔊</button>
+<button id="pauseButton">⏸</button>
+
+<!-- MENUS -->
+<div id="mainMenu" class="menu">
+  <h1>Shooting Star</h1>
+  <button id="startBtn">Start</button>
+  <button id="optionsBtn">Options</button>
+  <button id="instructionsBtn">Instructions</button>
+  <button id="exitBtn">Exit</button>
+</div>
+<div id="pauseMenu" class="menu">
+  <h1>Paused</h1>
+  <button id="resumeBtn">Resume</button>
+  <button id="restartBtn">Restart</button>
+  <button id="quitBtn">Main Menu</button>
+</div>
+<div id="gameOverMenu" class="menu">
+  <h1>Game Over</h1>
+  <p id="finalScore"></p>
+  <p id="bestScore"></p>
+  <button id="retryBtn">Retry</button>
+  <button id="quitGameBtn">Main Menu</button>
+</div>
+<div id="victoryMenu" class="menu">
+  <h1>Victory!</h1>
+  <p>You cleared all levels 🎉</p>
+  <button id="playAgainBtn">Play Again</button>
+  <button id="quitVictoryBtn">Main Menu</button>
+</div>
+<div id="optionsMenu" class="menu">
+  <h1>Options</h1>
+  <p>Volume</p>
+  <input id="volumeSlider" type="range" min="0" max="1" step="0.1" value="0.5">
+  <p>Fullscreen</p>
+  <button id="fullscreenBtn">Toggle Fullscreen</button>
+  <button id="backOptionsBtn">Back</button>
+</div>
+<div id="instructionsMenu" class="menu">
+  <h1>Instructions</h1>
+  <p>Tap to shoot. Swipe to move. Hit falling stars to score points. Don’t let them hit you!</p>
+  <button id="backInstructionsBtn">Back</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+<audio id="bgMusic" loop>
+  <source src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" type="audio/mpeg">
+</audio>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+function resizeCanvas(){canvas.width=window.innerWidth;canvas.height=window.innerHeight;}
+window.addEventListener("resize",resizeCanvas);resizeCanvas();
+
+let isPaused=false,isGameOver=false,isPlaying=false;
+let score=0,level=1,lives=3;
+let highScore=parseInt(localStorage.getItem("highScore"))||0;
+document.getElementById("highScoreBoard").textContent="High Score: "+highScore;
+
+const bgMusic=document.getElementById("bgMusic");
+bgMusic.volume=0.5;
+
+// SOUND FX
+const sfxShoot=new Audio("https://actions.google.com/sounds/v1/alarms/beep_short.ogg");
+const sfxHit=new Audio("https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg");
+sfxShoot.volume=0.3; sfxHit.volume=0.3;
+
+// STARFIELD
+class Star{constructor(){this.reset();}reset(){this.x=Math.random()*canvas.width;this.y=Math.random()*canvas.height;this.size=Math.random()*2+1;this.speed=Math.random()*1.5+0.5;}update(){this.y+=this.speed;if(this.y>canvas.height)this.reset();}draw(){ctx.beginPath();ctx.arc(this.x,this.y,this.size,0,Math.PI*2);ctx.fillStyle="white";ctx.shadowColor="white";ctx.shadowBlur=8;ctx.fill();}}
+const stars=[];for(let i=0;i<150;i++)stars.push(new Star());
+
+// PLAYER
+class Player{constructor(){this.w=40;this.h=40;this.x=canvas.width/2;this.y=canvas.height-this.h*1.5;}move(x){this.x=x;if(this.x<this.w/2)this.x=this.w/2;if(this.x>canvas.width-this.w/2)this.x=canvas.width-this.w/2;}draw(){ctx.beginPath();ctx.moveTo(this.x,this.y);ctx.lineTo(this.x-this.w/2,this.y+this.h);ctx.lineTo(this.x+this.w/2,this.y+this.h);ctx.closePath();ctx.fillStyle="cyan";ctx.shadowColor="aqua";ctx.shadowBlur=15;ctx.fill();}}
+const player=new Player();
+
+// BULLETS
+class Bullet{constructor(x,y){this.x=x;this.y=y;this.r=5;this.speed=7;}update(){this.y-=this.speed;}draw(){ctx.beginPath();ctx.arc(this.x,this.y,this.r,0,Math.PI*2);ctx.fillStyle="lime";ctx.shadowColor="lime";ctx.shadowBlur=12;ctx.fill();}}
+const bullets=[];
+
+// ENEMIES
+class Enemy{constructor(){this.reset();}reset(){this.x=Math.random()*canvas.width;this.y=-20;this.size=Math.random()*15+10;this.speed=(Math.random()*2+1.5)+(level*0.5);}update(){this.y+=this.speed;if(this.y>canvas.height+this.size){this.reset();lives--;checkGameOver();}}draw(){ctx.beginPath();ctx.arc(this.x,this.y,this.size,0,Math.PI*2);ctx.fillStyle="yellow";ctx.shadowColor="orange";ctx.shadowBlur=15;ctx.fill();}}
+let enemies=[];function spawnEnemies(count){enemies=[];for(let i=0;i<count;i++)enemies.push(new Enemy());}
+
+// SCORE + LEVEL
+function addScore(p){score+=p;document.getElementById("scoreBoard").textContent="Score: "+score;}
+function nextLevel(){level++;if(level>7){victory();return;}document.getElementById("levelBoard").textContent="Level: "+level;spawnEnemies(5+level*2);}
+function saveProgress(){if(score>highScore){highScore=score;localStorage.setItem("highScore",highScore);}}
+
+// GAME STATES
+function gameOver(){isGameOver=true;saveProgress();document.getElementById("finalScore").textContent="Your Score: "+score;document.getElementById("bestScore").textContent="High Score: "+highScore;document.getElementById("gameOverMenu").style.display="block";bgMusic.pause();}
+function checkGameOver(){if(lives<=0&&!isGameOver)gameOver();}
+function victory(){saveProgress();document.getElementById("victoryMenu").style.display="block";bgMusic.pause();}
+function resetGame(){score=0;level=1;lives=3;isGameOver=false;document.getElementById("scoreBoard").textContent="Score: 0";document.getElementById("levelBoard").textContent="Level: 1";document.getElementById("livesBoard").textContent="Lives: 3";spawnEnemies(7);bullets.length=0;}
+
+// INPUT
+canvas.addEventListener("touchstart",e=>{if(!isPlaying)return;const t=e.touches[0];player.move(t.clientX);bullets.push(new Bullet(player.x,player.y));sfxShoot.cloneNode().play();if(bgMusic.paused)bgMusic.play().catch(()=>{});});
+canvas.addEventListener("touchmove",e=>{if(!isPlaying)return;const t=e.touches[0];player.move(t.clientX);});
+
+// COLLISION
+function checkCollisions(){for(let i=enemies.length-1;i>=0;i--){let e=enemies[i];for(let j=bullets.length-1;j>=0;j--){let b=bullets[j];let dx=b.x-e.x,dy=b.y-e.y;let dist=Math.sqrt(dx*dx+dy*dy);if(dist<b.r+e.size){e.reset();bullets.splice(j,1);addScore(10);sfxHit.cloneNode().play();if(score>=level*200)nextLevel();break;}}}}
+
+// GAME LOOP
+function update(){stars.forEach(s=>s.update());bullets.forEach(b=>b.update());enemies.forEach(e=>e.update());bullets.forEach((b,i)=>{if(b.y<0)bullets.splice(i,1);});checkCollisions();}
+function draw(){ctx.clearRect(0,0,canvas.width,canvas.height);stars.forEach(s=>s.draw());player.draw();bullets.forEach(b=>b.draw());enemies.forEach(e=>e.draw());}
+function loop(){if(isPlaying&&!isPaused&&!isGameOver){update();draw();document.getElementById("livesBoard").textContent="Lives: "+lives;}requestAnimationFrame(loop);}loop();
+
+// MENU HANDLERS
+function showMenu(id){document.querySelectorAll(".menu").forEach(m=>m.style.display="none");document.getElementById(id).style.display="block";}
+function hideMenus(){document.querySelectorAll(".menu").forEach(m=>m.style.display="none");}
+
+document.getElementById("startBtn").onclick=()=>{hideMenus();isPlaying=true;resetGame();bgMusic.play().catch(()=>{});};
+document.getElementById("optionsBtn").onclick=()=>showMenu("optionsMenu");
+document.getElementById("instructionsBtn").onclick=()=>showMenu("instructionsMenu");
+document.getElementById("exitBtn").onclick=()=>alert("Exit not supported in browser");
+
+document.getElementById("resumeBtn").onclick=()=>{isPaused=false;hideMenus();bgMusic.play().catch(()=>{});};
+document.getElementById("restartBtn").onclick=()=>{resetGame();hideMenus();isPlaying=true;bgMusic.play().catch(()=>{});};
+document.getElementById("quitBtn").onclick=()=>{isPlaying=false;showMenu("mainMenu");};
+
+document.getElementById("retryBtn").onclick=()=>{resetGame();hideMenus();isPlaying=true;bgMusic.play().catch(()=>{});};
+document.getElementById("quitGameBtn").onclick=()=>showMenu("mainMenu");
+
+document.getElementById("playAgainBtn").onclick=()=>{resetGame();hideMenus();isPlaying=true;bgMusic.play().catch(()=>{});};
+document.getElementById("quitVictoryBtn").onclick=()=>showMenu("mainMenu");
+
+document.getElementById("backOptionsBtn").onclick=()=>showMenu("mainMenu");
+document.getElementById("backInstructionsBtn").onclick=()=>showMenu("mainMenu");
+
+document.getElementById("pauseButton").onclick=()=>{if(isPlaying&&!isGameOver){isPaused=true;showMenu("pauseMenu");bgMusic.pause();}};
+document.getElementById("muteButton").onclick=()=>{if(bgMusic.muted){bgMusic.muted=false;document.getElementById("muteButton").textContent="🔊";}else{bgMusic.muted=true;document.getElementById("muteButton").textContent="🔇";}};
+document.getElementById("volumeSlider").oninput=e=>{bgMusic.volume=parseFloat(e.target.value);};
+document.getElementById("fullscreenBtn").onclick=()=>{if(!document.fullscreenElement)document.documentElement.requestFullscreen();else document.exitFullscreen();};
+
+// Show main menu on load
+showMenu("mainMenu");
+</script>
+</body>
+    </html>
